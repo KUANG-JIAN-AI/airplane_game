@@ -11,7 +11,7 @@ def index():
     return render_template("index.html")
 
 
-@main_bp.route("/rank", methods=["GET"])
+@main_bp.route("/rank", methods=["POST"])
 def rank():
     return leaderboard()
 

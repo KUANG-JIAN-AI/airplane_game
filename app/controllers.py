@@ -5,6 +5,16 @@ from .models import Games, db
 
 def leaderboard():
     # 查询分数最高前10名玩家
+    data = request.get_json()  # 从请求体里解析 JSON
+    userid = data.get("userid", 0)
+    score = data.get("score", 0)
+    # 查找已有玩家
+    player = Games.query.filter_by(id=userid).first()
+    if player:
+        # 更新分数和游戏时间
+        player.game_score = score
+
+    db.session.commit()
     players = Games.query.order_by(Games.game_score.desc()).limit(10).all()
 
     # 转成可 JSON 序列化的列表

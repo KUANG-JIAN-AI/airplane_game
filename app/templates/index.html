@@ -150,6 +150,15 @@
         const bulletImg = new Image();
         bulletImg.src = '/static/bullet.png'; // 替换为你的子弹图片路径
 
+        // 加载敌机与爆炸图
+        const enemyImg = new Image();
+        enemyImg.src = '/static/enemy.png';
+
+        const explosionImg = new Image();
+        explosionImg.src = '/static/explosion.png';
+
+        const explosions = [];
+
         let userId = 0;
         let nickname = '';
         let gameStarted = false;
@@ -172,13 +181,6 @@
             });
         }
 
-        // 示例排行榜数据
-        // let leaderboardData = [
-        //     { name: 'Alice', score: 150 },
-        //     { name: 'Bob', score: 120 },
-        //     { name: 'Charlie', score: 100 },
-        // ];
-
         // 每10秒刷新一次排行榜
         let leaderboardInterval;
         function startLeaderboardTimer() {
@@ -189,37 +191,40 @@
             clearInterval(leaderboardInterval);
         }
 
-
+        let lastSentScore = 0;
         // 更新排行榜显示
         function updateLeaderboard() {
-            // // 先加入当前玩家得分
-            // const data = [...leaderboardData];
-            // if (gameStarted) data.push({ name: nickname, score: score });
-            // // 按分数降序排序
-            // data.sort((a, b) => b.score - a.score);
-            // const list = document.getElementById('leaderboardList');
-            // list.innerHTML = '';
-            // data.slice(0, 5).forEach(item => {
-            //     const li = document.createElement('li');
-            //     li.textContent = `${item.name}: ${item.score}`;
-            //     list.appendChild(li);
-            // });
-            fetch('/rank')
+            if (score === lastSentScore) return; // 分数没变就不发
+            lastSentScore = score;
+
+            fetch('/rank', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    userid: userId,
+                    score: score
+                })
+            })
                 .then(res => res.json())
                 .then(data => {
                     if (data.code === 200) {
                         const leaderboard = data.data;
                         const listEl = document.getElementById('leaderboardList');
-                        listEl.innerHTML = '';  // 清空
+                        listEl.innerHTML = '';  // 清空原列表
                         leaderboard.forEach((player, index) => {
                             const li = document.createElement('li');
                             li.textContent = `${index + 1}. ${player.nickname} - ${player.score}分 (${player.time}秒)`;
                             listEl.appendChild(li);
                         });
+                    } else {
+                        console.error('排行榜更新失败', data.msg);
                     }
                 })
-                .catch(err => console.error('获取排行榜失败', err));
+                .catch(err => console.error('请求失败', err));
         }
+
 
         // 生成字母
         function spawnLetter() {
@@ -241,37 +246,28 @@
 
         // 绘制飞机
         function drawPlane() {
-            // ctx.fillStyle = 'cyan';
-            // ctx.beginPath();
-            // ctx.moveTo(plane.x, plane.y - 20);
-            // ctx.lineTo(plane.x - 15, plane.y + 20);
-            // ctx.lineTo(plane.x + 15, plane.y + 20);
-            // ctx.closePath();
-            // ctx.fill();
             ctx.drawImage(planeImg, plane.x - 25, plane.y - 25, 50, 50);
         }
 
-        // 绘制字母
+        // 绘制敌机字母
         function drawLetters() {
-            ctx.fillStyle = 'red';
-            ctx.font = '30px Arial';
-            letters.forEach(l => ctx.fillText(l.char, l.x, l.y));
+            ctx.font = '24px Arial';
+            ctx.textAlign = 'center';
+            letters.forEach(l => {
+                ctx.drawImage(enemyImg, l.x - 20, l.y - 20, 40, 40);
+                ctx.fillStyle = 'white';
+                ctx.fillText(l.char, l.x, l.y + 50);
+            });
         }
 
         // 绘制子弹
         function drawBullets() {
-            // ctx.fillStyle = 'yellow';
-            // bullets.forEach(b => {
-            //     ctx.beginPath();
-            //     ctx.ellipse(b.x, b.y, 5, 10, 0, 0, Math.PI * 2);
-            //     ctx.fill();
-            // });
             bullets.forEach(b => {
                 ctx.drawImage(bulletImg, b.x - 5, b.y - 10, 10, 20);
             });
         }
 
-        // 更新子弹位置
+        // 更新子弹时增加爆炸
         function updateBullets() {
             bullets.forEach(b => {
                 const dx = b.target.x - b.x;
@@ -279,6 +275,8 @@
                 const dist = Math.sqrt(dx * dx + dy * dy);
                 const speed = 5;
                 if (dist < speed) {
+                    // 产生爆炸
+                    explosions.push({ x: b.target.x, y: b.target.y, frame: 0 });
                     letters.splice(letters.indexOf(b.target), 1);
                     bullets.splice(bullets.indexOf(b), 1);
                     score += 10;
@@ -287,6 +285,24 @@
                     b.y += dy / dist * speed;
                 }
             });
+        }
+
+        // 绘制爆炸动画
+        function drawExplosions() {
+            const frameWidth = 64;
+            const frameHeight = 64;
+            const totalFrames = 5;
+
+            for (let i = explosions.length - 1; i >= 0; i--) {
+                const e = explosions[i];
+                ctx.drawImage(
+                    explosionImg,
+                    e.frame * frameWidth, 0, frameWidth, frameHeight,
+                    e.x - 32, e.y - 32, 64, 64
+                );
+                e.frame++;
+                if (e.frame >= totalFrames) explosions.splice(i, 1);
+            }
         }
 
         // 更新字母位置
@@ -301,8 +317,18 @@
         function drawScore() {
             ctx.fillStyle = 'white';
             ctx.font = '20px Arial';
-            ctx.fillText('昵称: ' + nickname, 10, 25);
-            ctx.fillText('得分: ' + score, 10, 50);
+
+            let displayName = nickname;
+            const maxWidth = 200; // 最大允许宽度，可自行调节
+
+            // 检查昵称宽度
+            while (ctx.measureText('昵称: ' + displayName).width > maxWidth) {
+                displayName = displayName.slice(0, -1);
+            }
+            if (displayName !== nickname) displayName += '...';
+
+            ctx.fillText('昵称: ' + displayName, 80, 25);
+            ctx.fillText('得分: ' + score, 80, 50);
         }
 
         // 游戏主循环
@@ -313,10 +339,10 @@
             drawPlane();
             drawLetters();
             drawBullets();
+            drawExplosions();  // ✅新增
             drawScore();
             updateLetters();
             updateBullets();
-            // updateLeaderboard();
             requestAnimationFrame(loop);
         }
 
