@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="zh">
+
+<head>
+    <meta charset="UTF-8">
+    <title>打字射击游戏</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background: #000;
+            color: #fff;
+            font-family: Arial, sans-serif;
+        }
+
+        canvas {
+            display: block;
+        }
+
+        /* 登录弹窗样式 */
+        #loginModal,
+        #gameOverModal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+        }
+
+        .modal-content {
+            background: #1a1a1a;
+            padding: 30px;
+            border-radius: 10px;
+            text-align: center;
+            width: 300px;
+        }
+
+        input[type="text"] {
+            width: 100%;
+            padding: 10px;
+            margin-bottom: 20px;
+            border-radius: 5px;
+            border: none;
+            font-size: 16px;
+            background: #2a2a2a;
+            color: #fff;
+        }
+
+        button {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            background: #00bfff;
+            color: #fff;
+            font-size: 16px;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #009acd;
+        }
+
+        #endButton {
+            position: fixed;
+            top: 10px;
+            right: 10px;
+            z-index: 10;
+        }
+
+        /* 排行榜样式 */
+        #leaderboard {
+            position: fixed;
+            top: 50px;
+            right: 10px;
+            /* 放右侧，如果想左侧改 left: 10px */
+            width: 200px;
+            background: rgba(26, 26, 26, 0.9);
+            padding: 10px;
+            border-radius: 10px;
+            z-index: 5;
+        }
+
+        #leaderboard h3 {
+            text-align: center;
+            margin-top: 0;
+        }
+
+        #leaderboard ul {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+        }
+
+        #leaderboard li {
+            padding: 5px 0;
+            border-bottom: 1px solid #444;
+            font-size: 16px;
+        }
+    </style>
+</head>
+
+<body>
+
+    <!-- 登录弹窗 -->
+    <div id="loginModal">
+        <div class="modal-content">
+            <h2>请输入昵称</h2>
+            <input type="text" id="nickname" placeholder="昵称">
+            <br>
+            <button id="startGame">开始游戏</button>
+        </div>
+    </div>
+
+    <!-- 游戏结束弹窗 -->
+    <div id="gameOverModal" style="display:none;">
+        <div class="modal-content">
+            <h2>游戏结束</h2>
+            <p id="finalScore">得分: 0</p>
+            <p id="gameTime">游戏时长: 0秒</p>
+            <button onclick="location.reload()">重新开始</button>
+        </div>
+    </div>
+
+    <!-- 排行榜 -->
+    <div id="leaderboard">
+        <h3>排行榜</h3>
+        <ul id="leaderboardList">
+            <!-- 排行榜条目动态生成 -->
+        </ul>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+    <button id="endButton">结束游戏</button>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+
+        // 加载图片
+        const planeImg = new Image();
+        planeImg.src = '/static/plane.png'; // 替换为你的飞机图片路径
+
+        const bulletImg = new Image();
+        bulletImg.src = '/static/bullet.png'; // 替换为你的子弹图片路径
+
+        let userId = 0;
+        let nickname = '';
+        let gameStarted = false;
+        let gameStartTime = 0;
+
+        const letters = [];
+        const bullets = [];
+        const plane = { x: canvas.width / 2, y: canvas.height - 50, width: 50, height: 50 };
+        let score = 0;
+        let spawnInterval;
+
+        // 星空背景
+        const stars = [];
+        for (let i = 0; i < 150; i++) {
+            stars.push({
+                x: Math.random() * canvas.width,
+                y: Math.random() * canvas.height,
+                size: Math.random() * 2,
+                speed: 0.3 + Math.random() * 0.7
+            });
+        }
+
+        // 示例排行榜数据
+        // let leaderboardData = [
+        //     { name: 'Alice', score: 150 },
+        //     { name: 'Bob', score: 120 },
+        //     { name: 'Charlie', score: 100 },
+        // ];
+
+        // 每10秒刷新一次排行榜
+        let leaderboardInterval;
+        function startLeaderboardTimer() {
+            leaderboardInterval = setInterval(updateLeaderboard, 10000);
+        }
+
+        function stopLeaderboardTimer() {
+            clearInterval(leaderboardInterval);
+        }
+
+
+        // 更新排行榜显示
+        function updateLeaderboard() {
+            // // 先加入当前玩家得分
+            // const data = [...leaderboardData];
+            // if (gameStarted) data.push({ name: nickname, score: score });
+            // // 按分数降序排序
+            // data.sort((a, b) => b.score - a.score);
+            // const list = document.getElementById('leaderboardList');
+            // list.innerHTML = '';
+            // data.slice(0, 5).forEach(item => {
+            //     const li = document.createElement('li');
+            //     li.textContent = `${item.name}: ${item.score}`;
+            //     list.appendChild(li);
+            // });
+            fetch('/rank')
+                .then(res => res.json())
+                .then(data => {
+                    if (data.code === 200) {
+                        const leaderboard = data.data;
+                        const listEl = document.getElementById('leaderboardList');
+                        listEl.innerHTML = '';  // 清空
+                        leaderboard.forEach((player, index) => {
+                            const li = document.createElement('li');
+                            li.textContent = `${index + 1}. ${player.nickname} - ${player.score}分 (${player.time}秒)`;
+                            listEl.appendChild(li);
+                        });
+                    }
+                })
+                .catch(err => console.error('获取排行榜失败', err));
+        }
+
+        // 生成字母
+        function spawnLetter() {
+            const letter = String.fromCharCode(65 + Math.floor(Math.random() * 26));
+            letters.push({ x: Math.random() * (canvas.width - 30), y: 0, char: letter });
+        }
+
+        // 绘制星空
+        function drawStars() {
+            ctx.fillStyle = 'white';
+            stars.forEach(s => {
+                ctx.beginPath();
+                ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
+                ctx.fill();
+                s.y += s.speed;
+                if (s.y > canvas.height) s.y = 0; // 循环流动
+            });
+        }
+
+        // 绘制飞机
+        function drawPlane() {
+            // ctx.fillStyle = 'cyan';
+            // ctx.beginPath();
+            // ctx.moveTo(plane.x, plane.y - 20);
+            // ctx.lineTo(plane.x - 15, plane.y + 20);
+            // ctx.lineTo(plane.x + 15, plane.y + 20);
+            // ctx.closePath();
+            // ctx.fill();
+            ctx.drawImage(planeImg, plane.x - 25, plane.y - 25, 50, 50);
+        }
+
+        // 绘制字母
+        function drawLetters() {
+            ctx.fillStyle = 'red';
+            ctx.font = '30px Arial';
+            letters.forEach(l => ctx.fillText(l.char, l.x, l.y));
+        }
+
+        // 绘制子弹
+        function drawBullets() {
+            // ctx.fillStyle = 'yellow';
+            // bullets.forEach(b => {
+            //     ctx.beginPath();
+            //     ctx.ellipse(b.x, b.y, 5, 10, 0, 0, Math.PI * 2);
+            //     ctx.fill();
+            // });
+            bullets.forEach(b => {
+                ctx.drawImage(bulletImg, b.x - 5, b.y - 10, 10, 20);
+            });
+        }
+
+        // 更新子弹位置
+        function updateBullets() {
+            bullets.forEach(b => {
+                const dx = b.target.x - b.x;
+                const dy = b.target.y - b.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                const speed = 5;
+                if (dist < speed) {
+                    letters.splice(letters.indexOf(b.target), 1);
+                    bullets.splice(bullets.indexOf(b), 1);
+                    score += 10;
+                } else {
+                    b.x += dx / dist * speed;
+                    b.y += dy / dist * speed;
+                }
+            });
+        }
+
+        // 更新字母位置
+        function updateLetters() {
+            letters.forEach(l => l.y += 2);
+            for (let i = letters.length - 1; i >= 0; i--) {
+                if (letters[i].y > canvas.height) letters.splice(i, 1);
+            }
+        }
+
+        // 绘制分数和昵称
+        function drawScore() {
+            ctx.fillStyle = 'white';
+            ctx.font = '20px Arial';
+            ctx.fillText('昵称: ' + nickname, 10, 25);
+            ctx.fillText('得分: ' + score, 10, 50);
+        }
+
+        // 游戏主循环
+        function loop() {
+            if (!gameStarted) return;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            drawStars();        // 星空背景
+            drawPlane();
+            drawLetters();
+            drawBullets();
+            drawScore();
+            updateLetters();
+            updateBullets();
+            // updateLeaderboard();
+            requestAnimationFrame(loop);
+        }
+
+        // 结束游戏函数
+        function endGame() {
+            gameStarted = false;
+            clearInterval(spawnInterval);
+            document.getElementById('gameOverModal').style.display = 'flex';
+            document.getElementById('finalScore').innerText = '得分: ' + score;
+            const elapsed = Math.floor((Date.now() - gameStartTime) / 1000);
+            document.getElementById('gameTime').innerText = '游戏时长: ' + elapsed + '秒';
+            // -----------------------------
+            // 发送 AJAX 请求更新分数和游戏时长
+            fetch('/end_game', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    userid: userId,
+                    score: score,
+                    time: elapsed
+                })
+            })
+                .then(res => res.json())
+                .then(data => {
+                    if (data.code === 200) {
+                        console.log('游戏数据更新成功');
+                        // 游戏结束时
+                        stopLeaderboardTimer();
+                        updateLeaderboard();  // 更新排行榜
+                    } else {
+                        console.error('更新失败', data.msg);
+                    }
+                })
+                .catch(err => console.error('请求失败', err));
+            // -----------------------------
+        }
+
+        // 键盘监听
+        window.addEventListener('keydown', e => {
+            if (!gameStarted) return;
+
+            // ESC结束游戏
+            if (e.key === 'Escape') {
+                endGame();
+                return;
+            }
+
+            const key = e.key.toUpperCase();
+            const targets = letters.filter(l => l.char === key);
+            if (targets.length > 0) {
+                targets.sort((a, b) => b.y - a.y);
+                bullets.push({ x: plane.x, y: plane.y, target: targets[0] });
+            }
+        });
+
+        // 开始游戏按钮
+        document.getElementById('startGame').addEventListener('click', () => {
+            const input = document.getElementById('nickname').value.trim();
+            if (input) {
+                nickname = input;
+                gameStarted = true;
+                gameStartTime = Date.now();
+                document.getElementById('loginModal').style.display = 'none';
+                loop();
+                spawnInterval = setInterval(spawnLetter, 1000);
+
+                // --------------------------
+                // 发送 AJAX 请求到后端
+                fetch('/start_game', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ nickname: nickname })
+                })
+                    .then(res => res.json())
+                    .then(data => {
+                        if (data.code === 200) {
+                            console.log('昵称保存成功', data);
+                            // 游戏开始时
+                            userId = data.data.id;
+                            startLeaderboardTimer();
+                        } else {
+                            console.error('保存失败', data.msg);
+                        }
+                    })
+                    .catch(err => console.error('请求失败', err));
+                // --------------------------
+            } else {
+                alert('请输入昵称');
+            }
+        });
+
+        // 点击结束按钮
+        document.getElementById('endButton').addEventListener('click', endGame);
+    </script>
+
+</body>
+
+</html>
